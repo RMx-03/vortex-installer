@@ -1,0 +1,113 @@
+{
+  "status": "DOWNLOADED, SIZE AND SHA256 MATCHED, NOT INSTALLED",
+  "runtime": "Dedicated trusted-host controller venv using exact preverified CPython3.11.18 build20261026; target43wheel venv separate and unchanged",
+  "python_executable_sha256": "6145fea0259d56765987ab1c5a3bd82de22bacade83d34f356261376c4a5430e",
+  "packages": [
+    {
+      "name": "cryptography",
+      "version": "51.0.1",
+      "filename": "cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/58/f5/f32332f6ed7c4938c234a69c8a67bb6392fc9923374a7ebc05a405f96d4b/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 4884956,
+      "sha256": "aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9",
+      "requires_python": "!=3.9.0,!=3.9.1,>=3.9",
+      "requires_dist": [
+        "cffi>=2.0.0; platform_python_implementation != \"PyPy\"",
+        "cffi>=2.1.1; python_full_version >= \"3.15\" and platform_python_implementation != \"PyPy\"",
+        "typing-extensions>=4.13.2; python_full_version < \"3.11\"",
+        "bcrypt>=3.1.5; extra == \"ssh\""
+      ],
+      "qualified": false
+    },
+    {
+      "name": "cffi",
+      "version": "2.1.1",
+      "filename": "cffi-2.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "url": "https://files.pythonhosted.org/packages/f7/a4/4399daaf8f7dfee9d7c3327fdb0426ee041cc63edc358b93911ceb2bfc7a/cffi-2.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+      "bytes": 217807,
+      "sha256": "34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632",
+      "requires_python": ">=3.10",
+      "requires_dist": [
+        "pycparser; implementation_name != \"PyPy\""
+      ],
+      "qualified": false
+    },
+    {
+      "name": "pycparser",
+      "version": "3.12",
+      "filename": "pycparser-3.12-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl",
+      "bytes": 62600,
+      "sha256": "a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e",
+      "requires_python": ">=3.11",
+      "requires_dist": null,
+      "qualified": false
+    }
+  ],
+  "schema_version": 1,
+  "role": "trusted-host-offline-controller",
+  "source_sha": "85cbe8f9bfc192792c97bc6b4669c7b106b47212",
+  "qualified": false,
+  "python": {
+    "implementation": "CPython",
+    "version": "3.11.18",
+    "build": "20261026",
+    "platform": "linux-x86_64-gnu",
+    "gil_enabled": true,
+    "archive_filename": "cpython-3.11.18+20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+    "archive_sha256": "17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26",
+    "resolved_executable_sha256": "6145fea0259d56765987ab1c5a3bd82de22bacade83d34f356261376c4a5430e"
+  },
+  "local_files": {
+    "cryptography": "controller-wheels/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "cffi": "controller-wheels/cffi-2.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+    "pycparser": "controller-wheels/pycparser-3.12-py3-none-any.whl"
+  },
+  "isolation": {
+    "startup_flags": [
+      "-I",
+      "-S",
+      "-B"
+    ],
+    "site_processing": false,
+    "user_site": false,
+    "system_site_packages": false,
+    "target_model_environment_imports": false,
+    "import_root_roles": [
+      "verified-base-stdlib",
+      "verified-base-native-stdlib",
+      "verified-controller-site-packages",
+      "reviewed-tools"
+    ],
+    "extra_packages": false,
+    "python_environment_influences": false,
+    "normal_gil_required": true
+  },
+  "installation": {
+    "offline": true,
+    "index": false,
+    "dependency_resolution": false,
+    "source_builds": false,
+    "extras": false,
+    "require_hashes": true,
+    "local_files_only": true,
+    "seed_pip": false,
+    "managed_python_downloads": false
+  },
+  "qualification": {
+    "status": "NOT VERIFIED",
+    "body_and_provenance_verified": false,
+    "module_and_extension_origins_verified": false,
+    "native_libraries_and_abi_verified": false,
+    "all_145_tests_executed": false,
+    "required": [
+      "actual body sizes and SHA256",
+      "cryptography PyPI provenance/source/workflow verification",
+      "explicit independent/operator provenance disposition for unavailable CFFI/pycparser attestations",
+      "resolved CPython executable/build and fixed import/native library map",
+      "clean startup/environment and no target/system-site/cp314 fallback",
+      "all145parent tests zero skips; account3existing system3.14toy children",
+      "local-file receipt and RECORD readback distinct from target original-HTTPS receipts"
+    ]
+  }
+}

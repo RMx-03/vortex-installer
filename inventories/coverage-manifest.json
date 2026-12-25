@@ -1,0 +1,727 @@
+[
+  {
+    "name": "test_acquisition.AcquisitionTests.test_concurrent_prior_import_cannot_issue_first_acquisition_record",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_declared_fixture_size_limit_applies_before_open",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_duplicate_reuses_cas_only_after_independent_readback",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_immutable_record_contains_exact_row_and_cannot_be_substituted",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_import_with_valid_content_has_no_acquisition_provenance",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_interrupted_record_commit_never_adopts_orphaned_cas_object",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_live_resolver_and_connector_are_disabled",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_optional_capture_returns_only_verified_second_transfer_bytes",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_reader_callbacks_never_invoked",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_reject_changed_url_identity_digest_and_complete_length",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_reopened_store_reuses_matching_evidence_without_new_transfer",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_reuse_refuses_failed_parent_and_wrong_phase",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_reuse_requires_durable_matching_ca_source_and_inventory",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_row_substitution_rejected_before_open",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_second_transfer_rejects_inconsistent_body_independently",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_stage_both_passes_check_locked_authority_before_open",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_stream_error_is_sanitized_and_parent_failed",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_truncation_corrupt_body_and_oversize_never_retained",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_two_rows_have_independent_request_and_body_debits",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_acquisition.AcquisitionTests.test_valid_complete_retention_is_not_installation",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_actual_process_override_cannot_be_hidden_by_empty_argument",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_anchor_policy_digest_invalidates_old_signed_reviews",
+    "original": false,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_changed_inventory_and_delta",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_decision_pins",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_declared_additional_distrust_requires_independent_corpus_coverage",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_equivalent_issuer_names_cannot_hide_a_compromised_route",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_exclusive_trust_and_no_environment_or_fallback",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_freshness",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_hash_truncation_and_missing_dependencies",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_incident_self_signature_support_never_grants_anchor_trust",
+    "original": false,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_independent_incident_rejects_undeclared_signer_or_mismatched_key",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_independent_incident_requires_both_encodings_and_signing_roots",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_intermediate_cross_signed_and_forged_same_subject_are_never_anchors",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_legacy_compatibility_preserves_all_other_anchor_checks",
+    "original": false,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_mozilla_passive_review_requires_separate_provenance_and_historical_corpus",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_negative_serial_anchor_is_rejected",
+    "original": false,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_only_reviewed_zero_serial_anchors_are_allowed",
+    "original": false,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_ordered_evidence_and_external_native_gates",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_readback_requires_absolute_regular_read_only_exact_file",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_reviewed_legacy_anchor_self_signatures",
+    "original": false,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_root_distrust_reissue_and_subject_collision",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_signature_roles_rollback_revocation_and_binding",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_signed_measured_client_evidence_and_negative_revocation",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_strict_pem_and_trailing_data",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_transitive_signer_and_subject_only_false_match",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.ArtifactTests.test_unreviewed_sha1_anchor_is_rejected",
+    "original": false,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_ca_artifact.IncidentBindingRegression.test_changed_incident_policy_requires_a_new_signed_review",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_integration.DualPassParentIntegration.test_silent_peer_cannot_reset_persisted_parent_deadline",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_integration.DualPassParentIntegration.test_two_independent_tls_passes_share_actual_ciphertext_budget",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_integration.NamespaceIntegration.test_tls_namespace_and_cleanup",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_bad_hello",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_dns_public_snapshot",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_fragmented_hello",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_missing_excessive_and_inconsistent_budgets",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_no_default_network",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_reject_authority_ambiguity",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_reject_headers_and_bodies",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Policy.test_valid_authority",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.SharedParentRelayTests.test_parent_identity_bindings_are_immutable",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.SharedParentRelayTests.test_parent_is_admission_and_ciphertext_budget_not_an_unused_model",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_active_limit_and_bounded_tasks",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_adapter_loopback_and_cleanup",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_aggregate_bytes_across_connections",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_bad_sni_never_connects",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_cancellation_closes_open_connections",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_close_cancels_before_waiting_for_server_transports",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_denied_authority_never_connects",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_dns_rebinding_is_not_reresolved",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_downstream_limit_prevents_forwarding",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_expired_admission_denied_before_cleanup_dispatch",
+    "original": false,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_idle_timeout_and_close_cleanup",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_invalid_duplicate_and_plaintext_tls_are_denied",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_listener_admission_during_start",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_peer_mismatch_is_denied",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_secret_errors_sanitized",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_stage_deadline_closes_listener_and_socket",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_total_connection_limit",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_uds_permissions_and_forwarding",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_unauthorized_credentials",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_unsafe_socket_parent_and_existing_path",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_relay.Transport.test_upstream_limit_prevents_forwarding",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_approved_inventory_rejects_fifo_without_blocking",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_approved_inventory_rejects_symbolic_links",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_atomic_ledger_failure_cannot_mark_success",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_atomic_promotion_failure_is_failed_and_leaves_no_object",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_candidate_import_rejects_symlink_hardlink_and_path_traversal",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_cleanup_failure_never_leaks_exception_text",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_complete_stream_promotes_and_reopens_with_readback",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_corrupt_ledger_is_not_overwritten",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_corrupted_verified_object_fails_after_restart",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_crashed_writer_requires_explicit_recovery_not_retry",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_duplicate_validates_existing_bytes_without_reading_source",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_exact_approved_inventory_loads_all_43_including_distinct_torch_schema",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_exact_inventory_fields_bound",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_fixture_identity_cannot_be_relabelled_as_approved",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_hardlinked_verified_body_rejected",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_historical_inventory_seal_is_inactive",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_installed_states_not_exposed",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_inventory_seal_rejects_changed_metadata_and_source",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_process_lock_prevents_concurrent_writer_race",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_readback_mismatch_never_returns_success",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_reopen_rejects_other_inventory_even_with_matching_pip_row",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_restart_after_promotion_interruption_keeps_failed_state",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_source_exception_is_bounded_and_failed",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_symlink_root_and_unsafe_directory_denied",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_retention.RetentionTests.test_truncation_oversize_wrong_digest_fail_without_verified_body",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_sandbox.SandboxTests.test_command_separates_all_namespaces_and_no_host_routes",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_sandbox.SandboxTests.test_environment_does_not_inherit_credentials",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_sandbox.SandboxTests.test_missing_root_and_io_failures_do_not_disclose_paths",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_sandbox.SandboxTests.test_symlink_or_public_run_root_rejected",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_sandbox.SandboxTests.test_timeout_kills_and_reaps_entire_fixture_group",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_sandbox.SandboxTests.test_unapproved_fixture_arguments_rejected",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_both_transfers_share_parent_debit_and_deadline",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_changed_budget_source_trust_and_symlink_refused",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_crash_mid_pass_is_terminal_on_reopen",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_disk_and_time_caps_fail_closed",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_expired_deadline_fails_without_restarting_clock",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_expired_parent_connect_and_debit_are_terminal",
+    "original": false,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_interrupted_failed_recovery_is_idempotent_and_quarantines",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_missing_completion_evidence_cannot_survive_reopen",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_parent_c_limits_are_explicit_but_do_not_allocate",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_reopen_preserves_acquired_debit_without_reset",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_total_connections_active_limit_and_disk_reservation",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.ParentBudgetTests.test_transfer_completion_is_not_stage_acceptance",
+    "original": true,
+    "pinned_stdlib_compatible": true
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_actual_fixture_child_memory_limit_is_applied",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_caller_constructed_stage_b_proof_is_not_authority",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_completed_environment_changes_invalidate_recovery",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_completed_stage_replay_cannot_mutate_success",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_dual_transfer_and_receipt_boundary",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_failed_installer_tree_is_quarantined_and_cannot_resume",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_genuine_receipt_shape_url_hash_and_exact_closure_required",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_inherited_ca_proxy_python_and_installer_overrides_refused",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_installation_cannot_precede_retained_readback",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_no_trust_report_can_skip_certificate_evidence",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_precreated_receipts_are_not_attributed_to_new_launch",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_production_run_always_disabled_without_side_effects",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_readonly_metadata_and_record_auditor_is_required",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_record_hashes_extras_and_path_escape_rejected",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_reused_cas_cannot_evade_installation_disk_budget",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_signed_trust_is_revalidated_before_fixture_child",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_small_process_failure_timeout_and_group_cleanup",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_stage_a_hashless_receipt_is_only_bootstrap_evidence",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_stage_b_capability_can_authorize_only_matching_synthetic_c",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_stage_b_rejects_hashless_receipt_and_quarantines",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  },
+  {
+    "name": "test_stage_runner.StageTests.test_stage_c_requires_completed_b_and_full_inventory",
+    "original": true,
+    "pinned_stdlib_compatible": false
+  }
+]
