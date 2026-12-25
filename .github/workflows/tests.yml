@@ -1,0 +1,102 @@
+name: Guard tests
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    # The sandbox needs the system Python 3.14 and library layout of Ubuntu 26.04.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Install Bubblewrap and system cryptography
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends bubblewrap python3-cryptography
+      - name: Create a separate test user and checkout copy
+        run: |
+          # The sandbox caps processes per user, and the runner's own user is already busy.
+          # The test user has no sudo rights.
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin vortex-guard
+          sudo install -d -o vortex-guard -g vortex-guard -m 0755 /srv/vortex-installer
+          sudo cp -r installer_guard inventories /srv/vortex-installer/
+          sudo chown -R vortex-guard:vortex-guard /srv/vortex-installer
+          sudo chmod -R u=rwX,go=rX /srv/vortex-installer
+      - name: Record versions
+        run: |
+          uname -r
+          systemctl --version | head -n 1
+          /usr/bin/python3 -E -s -c 'import sys, cryptography; print(sys.version); print("cryptography", cryptography.__version__)'
+          readlink -f /usr/bin/python3
+          /usr/bin/openssl version
+          /usr/bin/bwrap --version
+          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+      - name: Check that Bubblewrap can create its sandbox
+        run: |
+          probe() {
+            sudo -u vortex-guard /usr/bin/bwrap --unshare-user --unshare-net --unshare-pid \
+              --disable-userns --assert-userns-disabled --cap-drop ALL \
+              --ro-bind / / --proc /proc /usr/bin/true
+          }
+          if probe; then
+            echo "Bubblewrap works with the default AppArmor settings."
+            exit 0
+          fi
+          # Grant user namespaces to this one program; the system-wide restriction stays on.
+          echo "Bubblewrap is blocked by default. Loading a profile for /usr/bin/bwrap only."
+          if [ -f /etc/apparmor.d/bwrap-userns-restrict ]; then
+            sudo apparmor_parser -R /etc/apparmor.d/bwrap-userns-restrict || true
+          fi
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' \
+            'profile vortex-guard-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' \
+            | sudo tee /etc/apparmor.d/vortex-guard-bwrap > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/vortex-guard-bwrap
+          probe
+          echo "Bubblewrap works with the added profile."
+      - name: Run the 145 tests in the bounded scope
+        run: |
+          set -o pipefail
+          status=0
+          # Same limits and start-up checks as the README command.
+          sudo systemd-run --unit=vortex-guard-tests --collect --wait --pipe --quiet \
+            --uid="$(id -u vortex-guard)" --gid="$(id -g vortex-guard)" \
+            --property=PrivateNetwork=yes --property=ProtectSystem=strict \
+            --property=ProtectHome=read-only --property=PrivateDevices=yes \
+            --property=PrivateTmp=yes --property=TemporaryFileSystem=/tmp:size=32M \
+            --property=MemoryMax=256M --property=MemorySwapMax=0 --property=TasksMax=32 \
+            --property=CPUQuota=100% --property=RuntimeMaxSec=55 \
+            /usr/bin/python3 -B -E -s -c '
+          import os, sys, unittest
+          if os.geteuid() == 0 or len(open("/proc/net/route").readlines()) != 1:
+              sys.exit("Refusing to run as root or with a network route")
+          root = sys.argv[1]
+          guard = root + "/installer_guard"
+          sys.path[:0] = [root, guard, guard + "/tests"]
+          suite = unittest.defaultTestLoader.discover(guard + "/tests")
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          sys.exit(not result.wasSuccessful())
+          ' /srv/vortex-installer 2>&1 | tee "$RUNNER_TEMP/tests.log" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "FAIL: the test command exited with status $status."
+            exit 1
+          fi
+          # A pass must cover every test: 145 run, none skipped or expected to fail.
+          if ! grep -qE '^Ran 145 tests in ' "$RUNNER_TEMP/tests.log" || ! grep -qxE 'OK' "$RUNNER_TEMP/tests.log"; then
+            echo "FAIL: expected exactly 145 tests with no skips."
+            exit 1
+          fi
+          echo "PASS: 145 tests, no skips."

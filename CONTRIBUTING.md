@@ -26,7 +26,7 @@ Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Keep each PR to one tas
 
 ## Verification
 
-The test command and its requirements are in the [README](README.md#running-the-tests). A complete run reports 145 tests with no skips. There is no hosted CI or publication scanner in this repository yet, so do not claim either.
+The test command and its requirements are in the [README](README.md#running-the-tests). A complete run reports 145 tests with no skips. The `Guard tests` workflow runs the same tests on GitHub and starts only by hand, so a push or PR does not run them. Report the run you started. This repository has no publication scanner yet, so do not claim that check.
 
 ## Source and documentation boundaries
 

@@ -5,7 +5,8 @@
 This repository holds the offline safety checks intended for a future installer
 of [Vortex](https://github.com/RMx-03/Vortex) dependencies. The tests are local and
 never contact a real server. They use synthetic data, nine public root certificates
-and public package metadata. **No test has been run on these exact files yet.**
+and public package metadata. The [test workflow](https://github.com/RMx-03/vortex-installer/actions/workflows/tests.yml)
+shows whether the current files pass.
 `production_transport` and the production stage entrypoints are unconditionally
 disabled, and the certificate evidence described below is incomplete.
 
@@ -38,9 +39,11 @@ Paths below that start with `tests/` or name a single file are inside
 
 ## Running the tests
 
-This command is adapted from the one used for the private version. It has not been
-run on this copy. The complete private runs used Ubuntu under WSL with Python 3.14.4
-and `cryptography` 46.0.5. The tests need:
+This command is adapted from the one used for the private version. The
+[test workflow](https://github.com/RMx-03/vortex-installer/actions/workflows/tests.yml)
+runs the same checks on GitHub, only when started by hand. The complete private
+runs used Ubuntu under WSL with Python 3.14.4 and `cryptography` 46.0.5. The tests
+need:
 
 - x86-64 Ubuntu, or another Linux system with the same library layout
   (`/usr/lib/x86_64-linux-gnu` and `/usr/lib/python3.14`)
