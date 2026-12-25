@@ -265,3 +265,11 @@ the code. Production preparation and Stage A need their own explicit reviewed
 budgets/permissions. Stages B and C, installation of the 43 model wheels, cloud
 resources, pretrained CUDA runs, captures, export and human golden approval remain
 separate gates.
+
+## Contributing
+
+See the [contribution and Git standards](CONTRIBUTING.md).
+
+## License
+
+Project licensing has not been finalized. No license grant is declared at this stage.
