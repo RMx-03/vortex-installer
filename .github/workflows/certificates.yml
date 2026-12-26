@@ -1,0 +1,124 @@
+name: Historical certificates
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  certificates:
+    # The checks need the system Python 3.14 and cryptography package of Ubuntu 26.04.
+    runs-on: ubuntu-26.04
+    # The certificate requests may take 20 minutes. The rest is for setup, checks and the upload.
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    env:
+      # This list is expanded without quotes on purpose. No value contains a space.
+      OFFLINE: >-
+        --collect --wait --pipe --quiet
+        --uid=vortex-guard --gid=vortex-guard
+        --property=PrivateNetwork=yes --property=ProtectSystem=strict
+        --property=ProtectHome=read-only --property=PrivateDevices=yes
+        --property=PrivateTmp=yes --property=NoNewPrivileges=yes
+        --property=MemoryMax=256M --property=MemorySwapMax=0 --property=TasksMax=32
+        --property=CPUQuota=100% --property=RuntimeMaxSec=55
+      SCRIPT: /usr/bin/python3 -I -B /srv/vortex-installer/certificates.py
+    steps:
+      - name: Allow only a first attempt on main
+        run: |
+          # One run is approved. This stops the "Re-run" button, but not a second manual start.
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ] || [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "FAIL: this is a repeated attempt or not the main branch."
+            exit 1
+          fi
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Install system cryptography
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -q -y --no-install-recommends python3-cryptography
+      - name: Create a separate user and folders
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin vortex-guard
+          if sudo -u vortex-guard sudo -n /usr/bin/true 2> /dev/null; then
+            echo "FAIL: the separate user can use sudo."
+            exit 1
+          fi
+          # Root owns the code. The runner's user owns the results. The separate user can only read both.
+          sudo install -d -m 0755 /srv/vortex-installer
+          sudo cp -r installer_guard /srv/vortex-installer/
+          sudo cp .github/scripts/certificates.py .github/scripts/certificates.json /srv/vortex-installer/
+          sudo chown -R root:root /srv/vortex-installer
+          sudo chmod -R u=rwX,go=rX /srv/vortex-installer
+          sudo install -d -o "$(id -un)" -m 0755 /srv/vortex-certificates
+      - name: Record versions
+        run: |
+          echo "image ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          /usr/bin/python3 -I -c 'import sys, cryptography; print(sys.version); print("cryptography", cryptography.__version__)'
+          /usr/bin/openssl version
+          /usr/bin/curl --version | head -n 1
+      - name: Prepare the upload folder and a first report
+        id: prepare
+        run: $SCRIPT prepare
+      - name: Check our own code without a network
+        run: |
+          # An error in our code must stop the run here, before the first certificate request.
+          sudo systemd-run --unit=vortex-guard-certificates-self-check $OFFLINE $SCRIPT self-check
+      - name: Rehearse the last steps on the empty folder
+        run: |
+          # Both commands must run to the end and refuse a set with no certificates.
+          echo "The failures listed in this step are expected."
+          if sudo systemd-run --unit=vortex-guard-certificates-rehearsal $OFFLINE $SCRIPT verify \
+            | tee /srv/vortex-certificates/checks.json; then
+            echo "FAIL: the offline checks accept an empty set."
+            exit 1
+          fi
+          if $SCRIPT finish; then
+            echo "FAIL: an empty set is called complete."
+            exit 1
+          fi
+          grep -F '"name": "REJECT-ONLY-INCOMPLETE-0-of-20"' /srv/vortex-certificates/set/report.json
+          grep -F '"hashes: 0 certificates instead of 20, 20 missing, 0 unexpected"' /srv/vortex-certificates/set/report.json
+      - name: Download the certificates and compare their hashes
+        id: download
+        timeout-minutes: 22
+        run: $SCRIPT download
+      # The next three steps also run after a failure. The job still fails, because they never hide one.
+      - name: Check keys, signatures and issuers without a network
+        if: ${{ always() && steps.download.outcome != 'skipped' }}
+        run: |
+          sudo systemd-run --unit=vortex-guard-certificates-verify $OFFLINE $SCRIPT verify \
+            | tee /srv/vortex-certificates/checks.json
+      - name: Decide the result and finish the report
+        id: finish
+        if: ${{ always() && steps.download.outcome != 'skipped' }}
+        run: $SCRIPT finish
+      - name: Save the set for 90 days
+        id: upload
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          # Each earlier name also says that the set is not complete.
+          name: ${{ steps.finish.outputs.name || steps.download.outputs.name || steps.prepare.outputs.name }}
+          path: /srv/vortex-certificates/set
+          if-no-files-found: error
+          retention-days: 90
+      - name: Try the upload once more if it failed
+        # The job still fails. This only keeps the files of the one approved run.
+        if: ${{ always() && steps.upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.finish.outputs.name || steps.download.outputs.name || steps.prepare.outputs.name }}
+          path: /srv/vortex-certificates/set
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
