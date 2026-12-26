@@ -1,0 +1,663 @@
+name: Older release
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Only to download the 20 known-bad certificates, which an earlier run of this repository saved.
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  older:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      LC_ALL: C
+      TAG: 2026.10.23
+      COMMIT: b60466c9f2882d9cf088943c650b0faac06c080c
+      # The older release is only compared. It is never installed or trusted.
+      OLDER_TAG: 2026.10.18
+      OLDER_COMMIT: 5cb238caeeb6c30ec1a7309ad3e16a5aa7b10ce8
+      PACKAGE: certifi-2026.10.18-py3-none-any.whl
+      PACKAGE_SHA256: 73191c47aaa79da394e8fee2dbc2ec827432cab56311122c9e47abf79e390f62
+      # This list is expanded without quotes on purpose. No value contains a space.
+      OFFLINE: >-
+        --collect --wait --pipe --quiet
+        --uid=vortex-guard --gid=vortex-guard
+        --property=PrivateNetwork=yes --property=ProtectSystem=strict
+        --property=ProtectHome=read-only --property=PrivateDevices=yes
+        --property=PrivateTmp=yes --property=NoNewPrivileges=yes
+        --property=MemoryMax=512M --property=MemorySwapMax=0 --property=TasksMax=32
+        --property=CPUQuota=100% --property=RuntimeMaxSec=120
+        /usr/bin/env -i PATH=/usr/bin HOME=/tmp TMPDIR=/tmp LANG=C LC_ALL=C
+    steps:
+      - name: Allow only a first attempt on main
+        run: |
+          # One run is approved. This stops the "Re-run" button, but not a second manual start.
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ] || [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "FAIL: this is a repeated attempt or not the main branch."
+            exit 1
+          fi
+
+      # Setup. A fault before the first counted request does not use up the run.
+
+      - name: Write down the request rules and start the download clock
+        run: |
+          mkdir "$RUNNER_TEMP/work"
+          date +%s > "$RUNNER_TEMP/work/began"
+          touch "$RUNNER_TEMP/work/facts.txt" "$RUNNER_TEMP/work/requests.txt"
+
+          cat > "$RUNNER_TEMP/rules.sh" <<'END'
+          # Later steps load this file.
+          work="$RUNNER_TEMP/work"
+          facts="$work/facts.txt"
+          ledger="$work/requests.txt"
+          scheme=https
+          limit=60 # seconds for one request, with the name lookup and any redirect
+          pause=60 # seconds before a second try
+
+          utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+          say() { echo "$*" | tee -a "$facts"; }
+          stop() {
+            say "STOP: $*"
+            exit 1
+          }
+
+          # Usage: ask CAP FILE URL [CURL OPTION...]
+          # Send one request. Set status, code, bytes, redirects, took, address, result and again.
+          # curl follows no redirect unless an option says so, and it never repeats a request itself.
+          ask() {
+            local cap=$1 file=$2 url=$3 answer
+            shift 3
+            rm -f "$file"
+            code=0
+            answer=$(env -i PATH=/usr/bin curl --disable --silent --noproxy '*' --http1.1 --tlsv1.2 \
+              --proto "=$scheme" --proto-redir "=$scheme" --max-time "$limit" --max-filesize "$cap" --output "$file" \
+              --write-out '%{http_code} %{size_download} %{num_redirects} %{time_total} %{url_effective}' \
+              "$@" --url "$url") || code=$?
+            read -r status bytes redirects took address <<< "$answer"
+            bytes=${bytes:-0}
+            address=${address%%\?*} # A redirect address can hold a temporary access code after the "?".
+            again=no
+            # The order matters. A 4xx answer that then stalls is still a 4xx answer.
+            case "$status $code" in
+              4??\ *) result="HTTP $status" ;;
+              *\ 28) result="timeout" again=yes ;;
+              # No address, no connection, cut short, TLS connection failed, empty answer, send failed, receive failed.
+              *\ 6 | *\ 7 | *\ 18 | *\ 35 | *\ 52 | *\ 55 | *\ 56) result="connection lost, curl code $code" again=yes ;;
+              5??\ *) result="HTTP $status" again=yes ;;
+              *\ 63) result="over the size cap" ;;
+              "200 0") result="received" ;;
+              *) result="HTTP $status, curl code $code" ;;
+            esac
+          }
+
+          # Usage: fetch GROUP GROUP_BYTES CAP FILE URL [CURL OPTION...]
+          # Send at most two requests for one file, inside every limit. Stop the step on any failure.
+          fetch() {
+            local group=$1 most=$2 cap=$3 file=$4 url=$5 try sent received
+            shift 5
+            for try in 1 2; do
+              sent=$(grep -c "^$group sent" "$ledger" || true)
+              received=$(awk -v group="$group" '$1 == group && $2 == "answer" { sum += $3 } END { print sum + 0 }' "$ledger")
+              [ "$sent" -lt 4 ] || stop "the limit of 4 requests for $group is reached."
+              [ $((received + cap)) -le "$most" ] || stop "the limit of $most bytes for $group does not allow another request."
+              [ $(($(date +%s) + limit)) -le $(($(cat "$work/began") + 600)) ] \
+                || stop "the 10 minutes for all downloads do not allow another request."
+              if [ "$group" = pypi ] && [ "$sent" = 0 ]; then
+                touch "$work/used"
+                say "=== THE FIRST COUNTED REQUEST STARTS NOW, $(utc). THIS RUN IS USED UP. ==="
+              fi
+              # Count the request before sending it.
+              echo "$group sent" >> "$ledger"
+              say "Request $((sent + 1)) of at most 4 to $group, try $try, sent $(utc): $url"
+              ask "$cap" "$file" "$url" "$@"
+              echo "$group answer $bytes" >> "$ledger"
+              say "  Result: $result. HTTP $status, curl code $code, $bytes bytes, $took s, $redirects redirects, last address $address"
+              if [ "$result" = received ]; then
+                return
+              fi
+              if [ "$again" = no ]; then
+                stop "$result. The rules allow no second try."
+              fi
+              if [ "$try" = 1 ]; then
+                echo "The one second try follows after $pause seconds."
+                sleep "$pause"
+              fi
+            done
+            stop "the second try also failed."
+          }
+
+          # Usage: expect FILE BYTES SHA256
+          expect() {
+            local bytes sha256
+            bytes=$(stat -c %s "$1")
+            sha256=$(sha256sum < "$1" | cut -d ' ' -f 1)
+            say "  ${1##*/}: $bytes bytes, SHA-256 $sha256"
+            [ "$bytes" = "$2" ] || stop "${1##*/} does not have $2 bytes."
+            [ "$sha256" = "$3" ] || stop "${1##*/} does not have the SHA-256 $3."
+          }
+
+          # GitHub's tool without a login, telemetry or update check. It prints its answer only to a terminal,
+          # so GH_FORCE_TTY is needed to record that answer. The number is the width in characters.
+          gh() {
+            env -i PATH=/usr/bin HOME="$RUNNER_TEMP/gh" GH_TELEMETRY=false GH_NO_UPDATE_NOTIFIER=1 \
+              GH_FORCE_TTY=120 NO_COLOR=1 timeout 60 gh "$@"
+          }
+          END
+
+          cat > "$RUNNER_TEMP/problems.jq" <<'END'
+          # Print one line for each problem with PyPI's publishing statement. An unknown field is a problem,
+          # because the rewritten file would silently lose it. Only the publisher part can have more fields: the rewritten
+          # file does not use it, and check 3 proves the repository, workflow and commit from the certificate.
+          def need(good; problem): if good then empty else problem end;
+          def coded: type == "string" and length % 4 == 0 and test("\\A[A-Za-z0-9+/]+={0,2}\\z");
+          .[0] as $file
+          | $file.attestation_bundles[0] as $bundle
+          | $bundle.attestations[0] as $one
+          | $one.verification_material as $material
+          | need(length == 1 and ($file | keys) == ["attestation_bundles", "version"] and $file.version == 1;
+              "the file is not one JSON object of version 1 with the known fields"),
+            need(($file.attestation_bundles | length) == 1 and ($bundle.attestations | length) == 1;
+              "the file does not hold exactly one statement"),
+            need(($bundle | keys) == ["attestations", "publisher"]
+                and ($bundle.publisher | {kind, repository, workflow, environment}) == {
+                kind: "GitHub", repository: "certifi/python-certifi", workflow: "release.yml", environment: "release"};
+              "the publisher is not the expected repository, workflow and environment"),
+            need(($one | keys) == ["envelope", "verification_material", "version"] and $one.version == 1
+                and ($one.envelope | keys) == ["signature", "statement"]
+                and ($material | keys) == ["certificate", "transparency_entries"];
+              "the statement does not have version 1 and the known fields"),
+            need([$one.envelope.signature, $one.envelope.statement, $material.certificate] | all(coded);
+              "a signature, statement or certificate is not in base64"),
+            need(($one.envelope.statement | @base64d | fromjson) == {
+                _type: "https://in-toto.io/Statement/v1", subject: [{name: $name, digest: {sha256: $sha256}}],
+                predicateType: "https://docs.pypi.org/attestations/publish/v1", predicate: null};
+              "the signed text is not the expected one for this package name and hash"),
+            need(($material.transparency_entries | length) == 1
+                and ($material.transparency_entries[0].inclusionProof.checkpoint.envelope | type == "string" and length > 0);
+              "the statement does not hold exactly one public log entry with its proof")
+          END
+
+          cat > "$RUNNER_TEMP/rewrite.jq" <<'END'
+          # Move the same values to the places where GitHub's tool reads them.
+          .attestation_bundles[0].attestations[0]
+          | {
+              mediaType: "application/vnd.dev.sigstore.bundle.v0.3+json",
+              verificationMaterial: {
+                certificate: {rawBytes: .verification_material.certificate},
+                tlogEntries: .verification_material.transparency_entries
+              },
+              dsseEnvelope: {
+                payload: .envelope.statement,
+                payloadType: "application/vnd.in-toto+json",
+                signatures: [{sig: .envelope.signature, keyid: ""}]
+              }
+            }
+          END
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Create a separate user and folders
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin vortex-guard
+          if sudo -u vortex-guard sudo -n /usr/bin/true 2> /dev/null; then
+            echo "FAIL: the separate user can use sudo."
+            exit 1
+          fi
+          sudo install -d -m 0755 /srv/vortex-records /srv/vortex-records/known-bad
+          sudo cp -r installer_guard record_tools /srv/vortex-records/
+          sudo chmod -R u=rwX,go=rX /srv/vortex-records
+          # "older" is for checks 1 to 5 and "all" for the addition, so the addition cannot change the first results.
+          sudo install -d -o vortex-guard -g vortex-guard -m 0755 \
+            /srv/vortex-records/setup /srv/vortex-records/older /srv/vortex-records/all
+          say "Code of this run, branch $GITHUB_REF_NAME, commit $GITHUB_SHA:"
+          sha256sum .github/workflows/older-release.yml installer_guard/ca_artifact.py record_tools/ca_records.py \
+            | tee -a "$facts"
+      - name: Download and check the four files from the setup guide
+        run: |
+          # The same addresses and hashes as record_tools/README.md.
+          inputs="$RUNNER_TEMP/inputs"
+          mkdir "$inputs"
+          fetch_setup() {
+            local bytes=$1 sha256=$2 name=$3 url=$4
+            curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+              --location --max-redirs 3 --max-filesize "$bytes" --max-time 60 \
+              --output "$inputs/$name" "$url"
+            if [ "$(stat -c %s "$inputs/$name")" != "$bytes" ]; then
+              echo "FAIL: $name does not have $bytes bytes."
+              exit 1
+            fi
+            echo "$sha256  $inputs/$name" | sha256sum --check --strict
+            # Stop if this file, the lock and the setup guide ever disagree.
+            grep -qF "\"$sha256\"" installer_guard/controller-lock.json
+            grep -qF "$sha256  $name" record_tools/README.md
+            grep -qF "$url" record_tools/README.md
+            echo "Setup file $name: $bytes bytes, SHA-256 $sha256, $url" >> "$RUNNER_TEMP/work/facts.txt"
+          }
+          pypi=https://files.pythonhosted.org/packages
+          fetch_setup 30574046 17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26 python.tar.gz \
+            https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+          fetch_setup 4884956 aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 cryptography.whl \
+            "$pypi/58/f5/f32332f6ed7c4938c234a69c8a67bb6392fc9923374a7ebc05a405f96d4b/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+          fetch_setup 217807 34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632 cffi.whl \
+            "$pypi/f7/a4/4399daaf8f7dfee9d7c3327fdb0426ee041cc63edc358b93911ceb2bfc7a/cffi-2.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+          fetch_setup 62600 a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e pycparser.whl \
+            "$pypi/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl"
+          sudo install -o vortex-guard -g vortex-guard -m 0400 "$inputs"/* /srv/vortex-records/setup/
+      - name: Set up Python as a key holder does, without a network
+        run: |
+          sudo systemd-run --unit=vortex-guard-older-setup \
+            --property=ReadWritePaths=/srv/vortex-records/setup $OFFLINE /usr/bin/bash -euc '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records/setup
+          tar --extract --gzip --no-same-owner --file python.tar.gz
+          echo "6145fea0259d56765987ab1c5a3bd82de22bacade83d34f356261376c4a5430e  python/bin/python3.11" \
+            | sha256sum --check --strict
+          for name in cryptography cffi pycparser; do
+            python/bin/python3.11 -I -B -m zipfile -e "$name.whl" python/lib/python3.11/site-packages
+          done
+          python/bin/python3.11 -I -B ../record_tools/ca_records.py --help
+          '
+          # The next steps can read these files but not change them.
+          sudo chown -R root:root /srv/vortex-records/setup
+          sudo chmod -R u=rwX,go=rX /srv/vortex-records/setup
+      - name: Record versions and fetch the trusted keys of GitHub's tool
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          mkdir "$RUNNER_TEMP/gh"
+          say "Runner image ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          gh --version | head -n 1 | tee -a "$facts"
+          curl --version | head -n 1 | tee -a "$facts"
+          jq --version | tee -a "$facts"
+          # The tool keeps these keys for one day, so check 3 can use them without fetching them again.
+          # A fault here is a setup fault. The same fault in check 3 would look like a bad signature.
+          gh attestation trusted-root > "$RUNNER_TEMP/trusted-keys.jsonl"
+          if [ "$(wc -l < "$RUNNER_TEMP/trusted-keys.jsonl")" != 2 ] \
+            || ! grep -qF fulcio.sigstore.dev "$RUNNER_TEMP/trusted-keys.jsonl"; then
+            echo "FAIL: the tool did not return the two lists of trusted keys."
+            exit 1
+          fi
+          say "Trusted keys of GitHub's tool, fetched by the tool $(utc) from tuf-repo-cdn.sigstore.dev and tuf-repo.github.com, not counted:"
+          say "  $(stat -c %s "$RUNNER_TEMP/trusted-keys.jsonl") bytes, SHA-256 $(sha256sum < "$RUNNER_TEMP/trusted-keys.jsonl" | cut -d ' ' -f 1)"
+      - name: Rehearse the rules with made-up data on this machine
+        run: |
+          # An error in our own code must stop the run here, before the first counted request.
+          . "$RUNNER_TEMP/rules.sh"
+          began="$work/began"
+          work="$RUNNER_TEMP/rehearsal"
+          facts="$work/facts.txt"
+          ledger="$work/requests.txt"
+          mkdir "$work"
+          date +%s > "$work/began"
+          touch "$facts" "$ledger"
+          echo "The failures and STOP lines in this step are expected, except a line that starts with FAIL."
+          fail() {
+            echo "FAIL: $*"
+            exit 1
+          }
+
+          /usr/bin/python3 -I -B -c '
+          import http.server, time
+          class Answers(http.server.BaseHTTPRequestHandler):
+              seen = []
+              def do_GET(self):
+                  path = self.path
+                  self.seen.append(path)
+                  if path == "/slow":
+                      time.sleep(4)
+                      return
+                  status = {"/gone": 404, "/busy": 429, "/stall": 429, "/down": 503, "/moved": 302, "/twice": 302}.get(path, 200)
+                  if path == "/later" and self.seen.count(path) == 1:
+                      status = 503
+                  size = {"/big": 65, "/unknown": 65, "/short": 55}.get(path, 64)
+                  self.send_response(status)
+                  if status == 302:
+                      self.send_header("Location", {"/moved": "/exact?code", "/twice": "/moved"}[path])
+                  if path != "/unknown":
+                      self.send_header("Content-Length", str(size + 9 * (path == "/short")))
+                  self.end_headers()
+                  if path == "/stall":
+                      time.sleep(4)
+                      return
+                  self.wfile.write(b"x" * size)
+              def log_message(self, *args):
+                  pass
+          server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answers)
+          print(server.server_port, flush=True)
+          server.serve_forever()
+          ' > "$work/port" &
+          server=$!
+          trap 'kill "$server"' EXIT
+          for _ in {1..100}; do
+            [ ! -s "$work/port" ] || break
+            sleep 0.1
+          done
+          base="http://127.0.0.1:$(cat "$work/port")"
+
+          try() {
+            local path=$1 expected=$2
+            shift 2
+            ask 64 "$work/body" "$base/$path" "$@"
+            echo "$path: $result, second try $again, $bytes bytes"
+            [ "$result, $again" = "$expected" ] || fail "expected $expected"
+          }
+          ask 64 "$work/body" "$base/exact"
+          [ "$code" = 1 ] || fail "an address without https is accepted."
+          scheme=http limit=2 pause=1
+          try exact "received, no"
+          [ "$bytes" = 64 ] || fail "the bytes are not counted."
+          try big "over the size cap, no"
+          try unknown "over the size cap, no"
+          try gone "HTTP 404, no"
+          try busy "HTTP 429, no"
+          try stall "HTTP 429, no"
+          try down "HTTP 503, yes"
+          try slow "timeout, yes"
+          try short "connection lost, curl code 18, yes"
+          [ "$bytes" = 55 ] || fail "the bytes of a broken answer are not counted."
+          try moved "HTTP 302, curl code 0, no"
+          try moved "received, no" --location --max-redirs 1
+          [ "$redirects $address" = "1 $base/exact" ] || fail "the redirect is not recorded correctly."
+          try twice "HTTP 302, curl code 47, no" --location --max-redirs 1
+
+          # Two requests, then one, then the fourth. The limit of 4 must refuse a fifth.
+          fetch rehearsal 320 64 "$work/body" "$base/later"
+          [ "$(grep -c sent "$ledger")" = 2 ] || fail "a server error did not get exactly one second try."
+          if (fetch rehearsal 320 64 "$work/body" "$base/gone"); then fail "HTTP 404 is accepted."; fi
+          [ "$(grep -c sent "$ledger")" = 3 ] || fail "HTTP 404 got a second try."
+          if (fetch rehearsal 320 64 "$work/body" "$base/down"); then fail "two server errors are accepted."; fi
+          [ "$(grep -c sent "$ledger")" = 4 ] || fail "the limit of 4 requests is not kept."
+          if (fetch bytes 63 64 "$work/body" "$base/exact"); then fail "the byte limit is not kept."; fi
+          echo $(($(date +%s) - 599)) > "$work/began"
+          if (fetch time 320 64 "$work/body" "$base/exact"); then fail "the time limit is not kept."; fi
+          if grep -qE '^(bytes|time) ' "$ledger"; then fail "a refused request was sent."; fi
+
+          jq -n --arg name "$PACKAGE" --arg sha256 "$PACKAGE_SHA256" '
+          {version: 1, attestation_bundles: [{
+            publisher: {kind: "GitHub", repository: "certifi/python-certifi", workflow: "release.yml", environment: "release"},
+            attestations: [{
+              version: 1,
+              envelope: {signature: ("made up" | @base64), statement: ({
+                _type: "https://in-toto.io/Statement/v1", subject: [{name: $name, digest: {sha256: $sha256}}],
+                predicateType: "https://docs.pypi.org/attestations/publish/v1", predicate: null} | tojson | @base64)},
+              verification_material: {certificate: ("made up" | @base64),
+                transparency_entries: [{logIndex: "3419003656", inclusionProof: {checkpoint: {envelope: "made up"}}}]}
+            }]}]}' > "$work/statement.json"
+          problems() {
+            jq --slurp --raw-output --arg name "$PACKAGE" --arg sha256 "$PACKAGE_SHA256" -f "$RUNNER_TEMP/problems.jq" "$1"
+          }
+          found=$(problems "$work/statement.json")
+          [ -z "$found" ] || fail "a correct statement is refused: $found"
+          jq -e -f "$RUNNER_TEMP/rewrite.jq" "$work/statement.json" > "$work/bundle.json"
+          jq -e --slurpfile old "$work/statement.json" '
+            $old[0].attestation_bundles[0].attestations[0] as $one
+            | .verificationMaterial.certificate.rawBytes == $one.verification_material.certificate
+              and .verificationMaterial.tlogEntries == $one.verification_material.transparency_entries
+              and .dsseEnvelope.payload == $one.envelope.statement
+              and .dsseEnvelope.signatures[0].sig == $one.envelope.signature' "$work/bundle.json" > /dev/null
+          for change in \
+            '.attestation_bundles[0].attestations |= . + .' \
+            '.attestation_bundles |= . + .' \
+            '.attestation_bundles[0].publisher.environment = null' \
+            '.attestation_bundles[0].attestations[0].extra = 1' \
+            '.attestation_bundles[0].attestations[0].envelope.statement |= (@base64d | sub("7319"; "7318") | @base64)' \
+            '.attestation_bundles[0].attestations[0].verification_material.transparency_entries = []'; do
+            jq "$change" "$work/statement.json" > "$work/changed.json"
+            found=$(problems "$work/changed.json")
+            [ -n "$found" ] || fail "a changed statement is accepted: $change"
+          done
+
+          # Slow setup must not take the time that two PyPI files with their second tries can need.
+          [ $(($(date +%s) - $(cat "$began"))) -le 240 ] || fail "setup took more than 4 of the 10 minutes for downloads."
+          echo "PASS: setup is complete. No counted request was sent yet."
+
+      # Checks 1 to 5, in the approved order. The first failure stops all later checks.
+
+      - name: Check 1, the size and SHA-256 of the package
+        id: check1
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          fetch pypi 333722 134093 "$work/$PACKAGE" \
+            "https://files.pythonhosted.org/packages/08/ba/95dd616042484f7c83a06974388b37b837732740ee70bc5dc715b5fcd55a/$PACKAGE"
+          expect "$work/$PACKAGE" 134093 "$PACKAGE_SHA256"
+          say "PASS: check 1."
+      - name: Check 2, the form of the publishing statement
+        id: check2
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          statement="$work/certifi-older-provenance.json"
+          bundle="$work/certifi-older-sigstore-bundle.json"
+          fetch pypi 333722 32768 "$statement" "https://pypi.org/integrity/certifi/$OLDER_TAG/$PACKAGE/provenance"
+          say "  ${statement##*/}: $(stat -c %s "$statement") bytes, SHA-256 $(sha256sum < "$statement" | cut -d ' ' -f 1)"
+          problems=$(jq --slurp --raw-output --arg name "$PACKAGE" --arg sha256 "$PACKAGE_SHA256" \
+            -f "$RUNNER_TEMP/problems.jq" "$statement") || stop "the statement cannot be read in the expected form."
+          [ -z "$problems" ] || stop "$problems"
+          jq -f "$RUNNER_TEMP/rewrite.jq" "$statement" > "$bundle" || stop "the statement cannot be rewritten."
+          say "  ${bundle##*/}: $(stat -c %s "$bundle") bytes, SHA-256 $(sha256sum < "$bundle" | cut -d ' ' -f 1)"
+          say "PASS: check 2. This is only the form. Check 3 decides about the signature."
+      - name: Check 3, the signed statement for this package, workflow and commit
+        id: check3
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          cd "$work"
+          verify() {
+            C=5cb238caeeb6c30ec1a7309ad3e16a5aa7b10ce8
+            gh attestation verify certifi-2026.10.18-py3-none-any.whl \
+              --repo certifi/python-certifi --bundle certifi-older-sigstore-bundle.json \
+              --cert-identity https://github.com/certifi/python-certifi/.github/workflows/release.yml@refs/tags/2026.10.18 \
+              --cert-oidc-issuer https://token.actions.githubusercontent.com \
+              --predicate-type https://docs.pypi.org/attestations/publish/v1 \
+              --source-ref refs/tags/2026.10.18 --source-digest $C --signer-digest $C \
+              --deny-self-hosted-runners
+          }
+          status=0
+          verify > gh-answer.txt 2>&1 || status=$?
+          say "GitHub's tool ended with exit status $status and this answer:"
+          sed 's/^/  | /' gh-answer.txt | tee -a "$facts"
+          [ "$status" = 0 ] || stop "GitHub's tool did not accept the signed statement."
+          say "PASS: check 3."
+      - name: Check 4, the one certificate file in the package
+        id: check4
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          cd "$work"
+          count=$(unzip -Z1 "$PACKAGE" | grep -cxF certifi/cacert.pem || true)
+          [ "$count" = 1 ] || stop "the package holds $count files named certifi/cacert.pem instead of 1."
+          unzip -p "$PACKAGE" certifi/cacert.pem > older-cacert.pem || stop "certifi/cacert.pem cannot be unpacked."
+          bytes=$(stat -c %s older-cacert.pem)
+          blob=$(git hash-object --no-filters older-cacert.pem)
+          say "  certifi/cacert.pem: $bytes bytes, Git hash $blob, SHA-256 $(sha256sum < older-cacert.pem | cut -d ' ' -f 1)"
+          [ "$bytes" = 234072 ] || stop "certifi/cacert.pem does not have 234072 bytes."
+          [ "$blob" = 00a320d9bcf9e05e9cecd60581614a0e855877be ] || stop "certifi/cacert.pem does not have the expected Git hash."
+          say "PASS: check 4."
+      - name: Check 5, the roots and baseline.json, without a network
+        id: check5
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          sudo install -m 0444 "$work/older-cacert.pem" /srv/vortex-records/older/
+          sudo systemd-run --unit=vortex-guard-older-baseline \
+            --property=ReadWritePaths=/srv/vortex-records/older $OFFLINE /usr/bin/bash -euo pipefail -c '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records
+          tool() { setup/python/bin/python3.11 -I -B record_tools/ca_records.py "$@"; }
+          tool hashes older/older-cacert.pem > older/roots.txt
+          tool baseline older --tag "$1" --commit "$2"
+          ' build "$OLDER_TAG" "$OLDER_COMMIT" || stop "the record tool did not build baseline.json."
+          sudo chown -R root:root /srv/vortex-records/older
+          cd /srv/vortex-records/older
+          roots=$(wc -l < roots.txt)
+          say "  The older release has $roots roots."
+          [ "$roots" = 117 ] || stop "the older release does not have 117 roots."
+          say "  baseline.json: $(stat -c %s baseline.json) bytes, SHA-256 $(sha256sum < baseline.json | cut -d ' ' -f 1)"
+          say "PASS: check 5."
+
+      # The addition. These steps run only after checks 1 to 5 passed.
+
+      - name: Addition, download our certificate file and the 20 known-bad certificates
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          fetch github 583048 235863 "$work/cacert.pem" \
+            "https://raw.githubusercontent.com/certifi/python-certifi/$COMMIT/certifi/cacert.pem"
+          expect "$work/cacert.pem" 235863 2ef52ad56b4803e264045c915e55c236cbfa045b84b81efefc218a19eb44bd2b
+          # Artifact REJECT-ONLY-COMPLETE of run 51932270990. GitHub deletes it on 26 March 2027.
+          # curl reads the token from a file, so that no command line shows it. It does not send it to the file store.
+          header="$RUNNER_TEMP/header.txt"
+          trap 'rm -f "$header"' EXIT
+          (umask 077 && printf 'Authorization: Bearer %s\n' "$GH_TOKEN" > "$header")
+          fetch github 583048 55661 "$work/known-bad.zip" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/17905788501/zip" \
+            --location --max-redirs 1 --header "@$header"
+          expect "$work/known-bad.zip" 55661 84a42480ca5d052de440be2522f75af8026b61c0c1ffe9c6758425af537f5b16
+      - name: Addition, build all four files without a network and compare the roots
+        id: build
+        run: |
+          . "$RUNNER_TEMP/rules.sh"
+          unzip -q "$work/known-bad.zip" '*.der.bin' -d "$work/known-bad" || stop "the 20 certificates cannot be unpacked."
+          sudo install -m 0444 "$work"/known-bad/*.der.bin /srv/vortex-records/known-bad/
+          sudo install -m 0444 "$work/cacert.pem" "$work/older-cacert.pem" /srv/vortex-records/all/
+          sudo systemd-run --unit=vortex-guard-older-build \
+            --property=ReadWritePaths=/srv/vortex-records/all $OFFLINE /usr/bin/bash -euo pipefail -c '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records
+          tool() { setup/python/bin/python3.11 -I -B record_tools/ca_records.py "$@"; }
+          tool pack-known-bad known-bad all/known-bad.pem
+          tool identity all --tag "$1" --commit "$2"
+          tool publisher all --tag "$1" --commit "$2"
+          tool baseline all --tag "$3" --commit "$4"
+          tool hashes all/cacert.pem > all/roots.txt
+          ' build "$TAG" "$COMMIT" "$OLDER_TAG" "$OLDER_COMMIT" || stop "the record tool did not build all four files."
+          sudo chown -R root:root /srv/vortex-records/all
+          cd /srv/vortex-records/all
+          for name in known-bad.pem identity.json publisher.json baseline.json; do
+            say "  $name: $(stat -c %s "$name") bytes, SHA-256 $(sha256sum < "$name" | cut -d ' ' -f 1)"
+          done
+          cmp baseline.json ../older/baseline.json || stop "the second baseline.json differs from the first."
+          # Both lists are sorted. Each line is the SHA-256 of one root.
+          added=$(comm -13 ../older/roots.txt roots.txt)
+          removed=$(comm -23 ../older/roots.txt roots.txt)
+          say "  Roots added since the older release: ${added:-none}"
+          say "  Roots removed since the older release: ${removed:-none}"
+          # G1 is "emSign Root CA - G1".
+          [ "$added" = 40f6af0346a99aa1cd1d555a4e9cce62c7f9634603ee406615833dc8c8d00367 ] \
+            || stop "the added roots are not exactly G1."
+          [ -z "$removed" ] || stop "a root was removed."
+          say "PASS: the addition. 1 root added, G1, and 0 removed."
+
+      # The next steps also run after a failure. The job still fails, because they never hide one.
+
+      - name: Write the report and choose what is saved
+        id: result
+        if: ${{ always() }}
+        env:
+          CHECK_1: ${{ steps.check1.outcome }}
+          CHECK_2: ${{ steps.check2.outcome }}
+          CHECK_3: ${{ steps.check3.outcome }}
+          CHECK_4: ${{ steps.check4.outcome }}
+          CHECK_5: ${{ steps.check5.outcome }}
+          DOWNLOAD: ${{ steps.download.outcome }}
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          if [ ! -e "$RUNNER_TEMP/work/used" ]; then
+            {
+              echo "# Result: NOT STARTED"
+              echo
+              echo "This attempt stopped before its first counted request. It requested nothing for the older release and does not itself use up the approved run. Nothing is saved."
+            } | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          . "$RUNNER_TEMP/rules.sh"
+          word() {
+            case "$1" in
+              success) echo PASSED ;;
+              failure) echo FAILED ;;
+              cancelled) echo "NOT FINISHED" ;;
+              *) echo "NOT RUN" ;;
+            esac
+          }
+          count() {
+            awk -v group="$1" '$1 == group && $2 == "sent" { sent++ } $1 == group && $2 == "answer" { sum += $3 }
+              END { print sent + 0 " requests, " sum + 0 " bytes received" }' "$ledger"
+          }
+          save="$RUNNER_TEMP/save"
+          mkdir "$save"
+          name=FAILED-OLDER-RELEASE
+          result="FAILED. Checks 1 to 5 did not all pass. Only this report is saved."
+          if [ "$CHECK_5" = success ]; then
+            name=UNSIGNED-OLDER-RELEASE
+            result="FAILED, but only in the addition. Checks 1 to 5 passed, and the older release's files are saved."
+            cp "$work/older-cacert.pem" "$work/certifi-older-provenance.json" "$work/certifi-older-sigstore-bundle.json" \
+              "$work/gh-answer.txt" /srv/vortex-records/older/baseline.json "$save/"
+            if [ "$BUILD" = success ]; then
+              name=UNSIGNED-RECORDS-WITH-REJECT-ONLY-CERTIFICATES
+              result="PASSED. Checks 1 to 5 and the addition passed."
+              cp /srv/vortex-records/all/{known-bad.pem,identity.json,publisher.json} "$save/"
+            fi
+          fi
+          {
+            echo "Result: $result"
+            echo
+            echo "Nothing here is signed, trusted or approved for use. The older release is only for comparison."
+            echo "Never install or trust a certificate file from this run. known-bad.pem holds compromised certificates."
+            echo
+            echo "Check 1, size and SHA-256 of the package: $(word "$CHECK_1")"
+            echo "Check 2, form of the publishing statement: $(word "$CHECK_2")"
+            echo "Check 3, signed statement for this package, workflow and commit: $(word "$CHECK_3")"
+            echo "Check 4, the one certificate file in the package: $(word "$CHECK_4")"
+            echo "Check 5, 117 roots and baseline.json: $(word "$CHECK_5")"
+            echo "Addition, two downloads: $(word "$DOWNLOAD")"
+            echo "Addition, four files, 1 added root (G1) and 0 removed: $(word "$BUILD")"
+            echo
+            echo "PyPI: $(count pypi). Limits: 4 requests, 333722 bytes."
+            echo "GitHub, for the addition: $(count github). Limits: 4 requests, 583048 bytes."
+            echo "These bytes are the content received, also in a failed try. Headers and the content of a redirect answer are not included."
+            echo "Run $GITHUB_RUN_ID. This report was written $(utc)."
+            echo
+            cat "$facts"
+            echo
+            echo "Files saved with this report as $name:"
+            (cd "$save" && find . -type f ! -name report.txt -printf '%f\n' | sort | while read -r file; do
+              echo "  $file: $(stat -c %s "$file") bytes, SHA-256 $(sha256sum < "$file" | cut -d ' ' -f 1)"
+            done)
+          } > "$RUNNER_TEMP/report.txt"
+          mv "$RUNNER_TEMP/report.txt" "$save/report.txt"
+          {
+            echo "# Result: ${result%%.*}"
+            echo
+            echo '```text'
+            cat "$save/report.txt"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Save the files for 90 days
+        id: upload
+        if: ${{ always() && steps.result.outputs.name != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.result.outputs.name }}
+          path: ${{ runner.temp }}/save
+          if-no-files-found: error
+          retention-days: 90
+      - name: Try the upload once more if it failed
+        # The job still fails. This only keeps the files of the one approved run.
+        if: ${{ always() && steps.upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.result.outputs.name }}
+          path: ${{ runner.temp }}/save
+          if-no-files-found: error
+          retention-days: 90
+          overwrite: true
