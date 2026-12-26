@@ -1,0 +1,318 @@
+name: Final check
+"on":
+  workflow_dispatch:
+    # Everything typed here becomes public. Never type a private key or a passphrase.
+    inputs:
+      identity_key:
+        description: Identity public key, the 64 characters confirmed by phone
+        required: true
+      publisher_key:
+        description: Publisher public key, the 64 characters confirmed by phone
+        required: true
+      reviewer_key:
+        description: Reviewer public key, the 64 characters confirmed by phone
+        required: true
+      identity_signature:
+        description: Signature of identity.json, 128 characters
+        required: true
+      publisher_signature:
+        description: Signature of publisher.json, 128 characters
+        required: true
+      baseline_signature:
+        description: Signature of baseline.json, 128 characters
+        required: true
+      review_signature:
+        description: Signature of review.json, 128 characters
+        required: true
+      advisory_checked_at:
+        description: Advisory check time in UTC, YYYY-MM-DDTHH:MM:SSZ
+        required: true
+      upstream_reviewed_at:
+        description: Upstream check time in UTC, YYYY-MM-DDTHH:MM:SSZ
+        required: true
+      reviewed_at:
+        description: Start of the review in UTC, YYYY-MM-DDTHH:MM:SSZ
+        required: true
+      expires_at:
+        description: End of the review in UTC, YYYY-MM-DDTHH:MM:SSZ
+        required: true
+      active_review:
+        description: SHA-256 of the one review that counts. Type it by hand from the reviewer's call.
+        required: true
+      revoked:
+        description: SHA-256 of each blocked certificate file with one space between them, or the word none
+        required: true
+
+permissions:
+  contents: read
+  # Only to download the 20 known-bad certificates, which an earlier run of this repository saved.
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      LC_ALL: C
+      TAG: 2026.10.23
+      COMMIT: b60466c9f2882d9cf088943c650b0faac06c080c
+      # The older release must be the one in the signed baseline record.
+      OLDER_TAG: 2026.10.18
+      OLDER_COMMIT: 5cb238caeeb6c30ec1a7309ad3e16a5aa7b10ce8
+      # This list is expanded without quotes on purpose. No value contains a space.
+      OFFLINE: >-
+        --collect --wait --pipe --quiet
+        --uid=vortex-guard --gid=vortex-guard
+        --property=PrivateNetwork=yes --property=ProtectSystem=strict
+        --property=ProtectHome=read-only --property=PrivateDevices=yes
+        --property=PrivateTmp=yes --property=NoNewPrivileges=yes
+        --property=MemoryMax=512M --property=MemorySwapMax=0 --property=TasksMax=32
+        --property=CPUQuota=100% --property=RuntimeMaxSec=120
+        /usr/bin/env -i PATH=/usr/bin HOME=/tmp TMPDIR=/tmp LANG=C LC_ALL=C
+    steps:
+      - name: Allow only a first attempt on main
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ] || [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "FAIL: this is a repeated attempt or not the main branch. Start a new run on main."
+            exit 1
+          fi
+      - name: Check the form of the typed values and write the keys and signatures
+        env:
+          IDENTITY_KEY: ${{ inputs.identity_key }}
+          PUBLISHER_KEY: ${{ inputs.publisher_key }}
+          REVIEWER_KEY: ${{ inputs.reviewer_key }}
+          IDENTITY_SIGNATURE: ${{ inputs.identity_signature }}
+          PUBLISHER_SIGNATURE: ${{ inputs.publisher_signature }}
+          BASELINE_SIGNATURE: ${{ inputs.baseline_signature }}
+          REVIEW_SIGNATURE: ${{ inputs.review_signature }}
+          ADVISORY_CHECKED_AT: ${{ inputs.advisory_checked_at }}
+          UPSTREAM_REVIEWED_AT: ${{ inputs.upstream_reviewed_at }}
+          REVIEWED_AT: ${{ inputs.reviewed_at }}
+          EXPIRES_AT: ${{ inputs.expires_at }}
+          ACTIVE_REVIEW: ${{ inputs.active_review }}
+          REVOKED: ${{ inputs.revoked }}
+        run: |
+          records="$RUNNER_TEMP/records"
+          mkdir "$records"
+          refuse() {
+            echo "FAIL: $1 does not have the required form."
+            exit 1
+          }
+          save() {
+            local name=$1 start=$2 characters=$3 text=$4
+            if ! [[ $text =~ ^[0-9a-f]+$ ]] || [ "${#text}" -ne "$characters" ]; then
+              refuse "the value for $name"
+            fi
+            # The value holds only 0-9 and a-f here. Each pair becomes one byte.
+            printf "$(sed 's/../\\x&/g' <<< "$start$text")" > "$records/$name"
+            if [ "$(od -An -v -tx1 "$records/$name" | tr -d ' \n')" != "$start$text" ]; then
+              refuse "the written file $name"
+            fi
+          }
+          # The fixed first 12 bytes of an Ed25519 public key file.
+          key=302a300506032b6570032100
+          save identity.pub.der "$key" 64 "$IDENTITY_KEY"
+          save publisher.pub.der "$key" 64 "$PUBLISHER_KEY"
+          save reviewer.pub.der "$key" 64 "$REVIEWER_KEY"
+          save identity.sig "" 128 "$IDENTITY_SIGNATURE"
+          save publisher.sig "" 128 "$PUBLISHER_SIGNATURE"
+          save baseline.sig "" 128 "$BASELINE_SIGNATURE"
+          save review.sig "" 128 "$REVIEW_SIGNATURE"
+          for name in ADVISORY_CHECKED_AT UPSTREAM_REVIEWED_AT REVIEWED_AT EXPIRES_AT; do
+            [[ ${!name} =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || refuse "$name"
+          done
+          [[ $ACTIVE_REVIEW =~ ^[0-9a-f]{64}$ ]] || refuse "the active review hash"
+          [[ $REVOKED =~ ^(none|[0-9a-f]{64}( [0-9a-f]{64})*)$ ]] || refuse "the revoked list"
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Create a separate user and folders
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin vortex-guard
+          if sudo -u vortex-guard sudo -n /usr/bin/true 2> /dev/null; then
+            echo "FAIL: the separate user can use sudo."
+            exit 1
+          fi
+          sudo install -d -m 0755 /srv/vortex-records
+          sudo cp -r installer_guard record_tools /srv/vortex-records/
+          sudo chmod -R u=rwX,go=rX /srv/vortex-records
+          sudo install -d -o vortex-guard -g vortex-guard -m 0755 /srv/vortex-records/setup /srv/vortex-records/records
+          {
+            echo "Code of this run, branch $GITHUB_REF_NAME, commit $GITHUB_SHA:"
+            sha256sum .github/workflows/final-check.yml installer_guard/ca_artifact.py record_tools/ca_records.py
+          } | tee "$RUNNER_TEMP/facts.txt"
+      - name: Download and check the setup files and both certificate files
+        run: |
+          # The setup files have the same addresses and hashes as record_tools/README.md.
+          setup="$RUNNER_TEMP/setup"
+          records="$RUNNER_TEMP/records"
+          mkdir "$setup"
+          fetch() {
+            local bytes=$1 file=$2 url=$3
+            curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+              --location --max-redirs 3 --max-filesize "$bytes" --max-time 120 \
+              --output "$file" "$url"
+            if [ "$(stat -c %s "$file")" != "$bytes" ]; then
+              echo "FAIL: $file does not have $bytes bytes."
+              exit 1
+            fi
+          }
+          fetch_setup() {
+            local bytes=$1 sha256=$2 name=$3 url=$4
+            fetch "$bytes" "$setup/$name" "$url"
+            echo "$sha256  $setup/$name" | sha256sum --check --strict
+            # Stop if this file, the lock and the setup guide ever disagree.
+            grep -qF "\"$sha256\"" installer_guard/controller-lock.json
+            grep -qF "$sha256  $name" record_tools/README.md
+            grep -qF "$url" record_tools/README.md
+          }
+          fetch_certifi() {
+            local bytes=$1 blob=$2 name=$3 commit=$4
+            fetch "$bytes" "$records/$name" \
+              "https://raw.githubusercontent.com/certifi/python-certifi/$commit/certifi/cacert.pem"
+            if [ "$(git hash-object --no-filters "$records/$name")" != "$blob" ]; then
+              echo "FAIL: $name does not have the Git hash $blob."
+              exit 1
+            fi
+          }
+          pypi=https://files.pythonhosted.org/packages
+          fetch_setup 30574046 17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26 python.tar.gz \
+            https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+          fetch_setup 4884956 aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 cryptography.whl \
+            "$pypi/58/f5/f32332f6ed7c4938c234a69c8a67bb6392fc9923374a7ebc05a405f96d4b/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+          fetch_setup 217807 34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632 cffi.whl \
+            "$pypi/f7/a4/4399daaf8f7dfee9d7c3327fdb0426ee041cc63edc358b93911ceb2bfc7a/cffi-2.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+          fetch_setup 62600 a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e pycparser.whl \
+            "$pypi/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl"
+          fetch_certifi 235863 7b1cc2d81b6a3ae341aeb34225a0bb03842c53c6 cacert.pem "$COMMIT"
+          fetch_certifi 234072 00a320d9bcf9e05e9cecd60581614a0e855877be older-cacert.pem "$OLDER_COMMIT"
+          echo "2ef52ad56b4803e264045c915e55c236cbfa045b84b81efefc218a19eb44bd2b  $records/cacert.pem" \
+            | sha256sum --check --strict
+          sudo install -o vortex-guard -g vortex-guard -m 0400 "$setup"/* /srv/vortex-records/setup/
+          sudo install -m 0444 "$records"/* /srv/vortex-records/records/
+      - name: Download and check the 20 known-bad certificates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Artifact REJECT-ONLY-COMPLETE of run 51932270990. GitHub deletes it on 26 March 2027.
+          zip="$RUNNER_TEMP/known-bad.zip"
+          timeout 120 gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17905788501/zip" > "$zip"
+          echo "84a42480ca5d052de440be2522f75af8026b61c0c1ffe9c6758425af537f5b16  $zip" | sha256sum --check --strict
+          unzip -q "$zip" '*.der.bin' -d "$RUNNER_TEMP/known-bad"
+          sudo install -d -m 0755 /srv/vortex-records/known-bad
+          sudo install -m 0444 "$RUNNER_TEMP"/known-bad/*.der.bin /srv/vortex-records/known-bad/
+      - name: Set up Python as a key holder does, without a network
+        run: |
+          sudo systemd-run --unit=vortex-guard-final-setup \
+            --property=ReadWritePaths=/srv/vortex-records/setup $OFFLINE /usr/bin/bash -euc '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records/setup
+          tar --extract --gzip --no-same-owner --file python.tar.gz
+          echo "6145fea0259d56765987ab1c5a3bd82de22bacade83d34f356261376c4a5430e  python/bin/python3.11" \
+            | sha256sum --check --strict
+          for name in cryptography cffi pycparser; do
+            python/bin/python3.11 -I -B -m zipfile -e "$name.whl" python/lib/python3.11/site-packages
+          done
+          '
+          # The next steps can read these files but not change them.
+          sudo chown -R root:root /srv/vortex-records/setup
+          sudo chmod -R u=rwX,go=rX /srv/vortex-records/setup
+      - name: Build the known-bad file and the four records again, without a network
+        env:
+          ADVISORY_CHECKED_AT: ${{ inputs.advisory_checked_at }}
+          UPSTREAM_REVIEWED_AT: ${{ inputs.upstream_reviewed_at }}
+          REVIEWED_AT: ${{ inputs.reviewed_at }}
+          EXPIRES_AT: ${{ inputs.expires_at }}
+          ACTIVE_REVIEW: ${{ inputs.active_review }}
+        run: |
+          # The same input always gives the same bytes. The signatures then show whether these are the signed records.
+          sudo systemd-run --unit=vortex-guard-final-build \
+            --property=ReadWritePaths=/srv/vortex-records/records $OFFLINE /usr/bin/bash -euo pipefail -c '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records
+          tool() { setup/python/bin/python3.11 -I -B record_tools/ca_records.py "$@"; }
+          tool pack-known-bad known-bad records/known-bad.pem
+          tool identity records --tag "$1" --commit "$2"
+          tool publisher records --tag "$1" --commit "$2"
+          tool baseline records --tag "$3" --commit "$4"
+          tool review records --advisory-checked-at "$5" --upstream-reviewed-at "$6" --reviewed-at "$7" --expires-at "$8"
+          # The first nine lines are the hash, the four times, the accepted period and the number of changes.
+          tool show records/review.json | sed -n 1,9p
+          ' build "$TAG" "$COMMIT" "$OLDER_TAG" "$OLDER_COMMIT" \
+            "$ADVISORY_CHECKED_AT" "$UPSTREAM_REVIEWED_AT" "$REVIEWED_AT" "$EXPIRES_AT" | tee "$RUNNER_TEMP/build.log"
+          sudo chown -R root:root /srv/vortex-records/records
+          sudo chmod -R u=rwX,go=rX /srv/vortex-records/records
+          cd /srv/vortex-records/records
+          {
+            echo
+            echo "SHA-256 of the files in this run:"
+            sha256sum -- *
+            echo
+            echo "The review built in this run:"
+            tail -n 9 "$RUNNER_TEMP/build.log"
+            if ! echo "$ACTIVE_REVIEW  review.json" | sha256sum --check --strict --status; then
+              echo "WARNING: this review does not have the typed active review hash. The check must refuse it."
+            fi
+          } | tee -a "$RUNNER_TEMP/facts.txt"
+      - name: Run the final check without a network
+        id: check
+        env:
+          ACTIVE_REVIEW: ${{ inputs.active_review }}
+          REVOKED: ${{ inputs.revoked }}
+        run: |
+          read -ra revoked <<< "$REVOKED"
+          {
+            echo
+            echo "The final check started at $(date -u +%Y-%m-%dT%H:%M:%SZ):"
+          } | tee -a "$RUNNER_TEMP/facts.txt"
+          status=0
+          sudo systemd-run --unit=vortex-guard-final-check $OFFLINE /usr/bin/bash -euc '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records
+          exec setup/python/bin/python3.11 -I -B record_tools/ca_records.py check records "$@"
+          ' check --active-review "$ACTIVE_REVIEW" --revoked "${revoked[@]}" 2>&1 | tee "$RUNNER_TEMP/check.log" || status=$?
+          passes=$(grep -cxF 'PASS: CERTIFICATE_POLICY_REVIEWED' "$RUNNER_TEMP/check.log" || true)
+          if [ "$status" -ne 0 ] || [ "$passes" != 1 ]; then
+            grep -v '^PASS' "$RUNNER_TEMP/check.log" >> "$RUNNER_TEMP/facts.txt" || true
+            echo "FAIL: the check exited with status $status and did not give a complete pass."
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/check.log" >> "$RUNNER_TEMP/facts.txt"
+      - name: State the result
+        # This also runs after a failure or a late stop. It cannot turn a failed run into a passed one.
+        if: ${{ always() }}
+        env:
+          CHECK: ${{ steps.check.outcome }}
+        run: |
+          {
+            if [ "$CHECK" = success ]; then
+              echo "# Result: PASS, for the offline review only"
+              echo
+              echo "The certificate file, the known-bad file, the four signatures, the three typed keys, the typed active review and the revoked list passed the check together."
+              echo
+              echo "It counts only if the run is on main, and the commit, keys, active review and revoked list below equal the values that the owner recorded elsewhere."
+            else
+              echo "# Result: FAILED"
+              echo
+              echo "The certificate file did not pass. If the check itself did not run, nothing was decided about the file."
+              echo
+              echo "If the start time below is outside the accepted period, the run was too early or too late. After the end of that period, the reviewer must check again and sign a new review."
+            fi
+            echo
+            echo "**Nothing is approved for download, installation or real use.** This run cannot see events after the review, such as a security notice."
+            echo
+            echo "The publisher signature is a Vortex witness of verified upstream evidence. It is not a signature by certifi or Mozilla."
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/facts.txt" 2> /dev/null || echo "The run stopped before it recorded any file."
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
