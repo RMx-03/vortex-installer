@@ -1,0 +1,183 @@
+name: Offline controller
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  controller:
+    # The sandbox needs the system Python 3.14 and library layout of Ubuntu 26.04.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      # These lists are expanded without quotes on purpose. No value contains a space.
+      # The empty /etc/ssl hides the host's OpenSSL settings and trusted certificates.
+      CONFINE: >-
+        --collect --wait --pipe --quiet
+        --uid=vortex-guard --gid=vortex-guard
+        --property=PrivateNetwork=yes --property=ProtectSystem=strict
+        --property=ProtectHome=read-only --property=PrivateDevices=yes
+        --property=PrivateTmp=yes --property=TemporaryFileSystem=/etc/ssl:ro
+        --property=MemorySwapMax=0 --property=CPUQuota=100%
+      # uv needs more memory, threads and time than the tests.
+      PREPARE: >-
+        --property=NoNewPrivileges=yes
+        --property=MemoryMax=512M --property=TasksMax=64 --property=RuntimeMaxSec=120
+      # Same settings as the Guard tests workflow. PrivateTmp overrides the /tmp size, so it has no effect.
+      TEST: >-
+        --property=TemporaryFileSystem=/tmp:size=32M
+        --property=MemoryMax=256M --property=TasksMax=32 --property=RuntimeMaxSec=55
+      # Start with a fixed environment. uv obeys some variables even with --no-config.
+      CHECKS: >-
+        /usr/bin/env -i PATH=/usr/bin HOME=/tmp LANG=C LC_ALL=C TMPDIR=/tmp
+        /srv/vortex-controller/tools/python/bin/python3.11 -I -S -B
+        /srv/vortex-controller/controller_checks.py
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Record versions
+        run: |
+          # Bubblewrap comes with the runner image. Stop here if that changes, and install nothing.
+          echo "image ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          uname -r
+          systemctl --version | head -n 1
+          /usr/bin/python3.14 --version
+          /usr/bin/openssl version
+          /usr/bin/bwrap --version
+          stat --file-system --format='/tmp is on %T' /tmp
+      - name: Create a separate user and folders
+        run: |
+          # The sandbox caps processes per user, and the runner's own user is already busy.
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin vortex-guard
+          if sudo -u vortex-guard sudo -n /usr/bin/true 2> /dev/null; then
+            echo "FAIL: the separate user can use sudo."
+            exit 1
+          fi
+          sudo install -d -o vortex-guard -g vortex-guard -m 0755 /srv/vortex-installer
+          sudo cp -r installer_guard inventories /srv/vortex-installer/
+          sudo chown -R vortex-guard:vortex-guard /srv/vortex-installer
+          sudo chmod -R u=rwX,go=rX /srv/vortex-installer
+          sudo install -d -m 0755 /srv/vortex-controller
+          sudo install -m 0444 .github/scripts/controller_checks.py /srv/vortex-controller/
+          cd /srv/vortex-controller
+          sudo install -d -o vortex-guard -g vortex-guard -m 0700 \
+            acquisition acquisition/controller-wheels controller tools
+      - name: Check that Bubblewrap can create its sandbox
+        run: |
+          # The tests need this. Stop before any download if the runner blocks it.
+          sudo -u vortex-guard /usr/bin/bwrap --unshare-user --unshare-net --unshare-pid \
+            --disable-userns --assert-userns-disabled --cap-drop ALL \
+            --ro-bind / / --proc /proc /usr/bin/true
+      - name: Download and check the five files
+        run: |
+          inputs="$RUNNER_TEMP/inputs"
+          mkdir "$inputs"
+          fetch() {
+            local bytes=$1 sha256=$2 name=$3 url=$4
+            curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+              --location --max-redirs 3 --max-filesize "$bytes" --max-time 120 \
+              --output "$inputs/$name" "$url"
+            if [ "$(stat -c %s "$inputs/$name")" != "$bytes" ]; then
+              echo "FAIL: $name does not have $bytes bytes."
+              exit 1
+            fi
+            echo "$sha256  $inputs/$name" | tee -a "$RUNNER_TEMP/inputs.sha256" | sha256sum --check --strict
+          }
+          pypi=https://files.pythonhosted.org/packages
+          fetch 17189222 302504ac093f11a479d0618c2ebacd08ebeae16eb396b95a306a303a1a5ae6e3 uv.tar.gz \
+            https://github.com/astral-sh/uv/releases/download/0.13.11/uv-x86_64-unknown-linux-gnu.tar.gz
+          fetch 30574046 17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26 python.tar.gz \
+            https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+          wheel=cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+          fetch 4884956 aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 "$wheel" \
+            "$pypi/58/f5/f32332f6ed7c4938c234a69c8a67bb6392fc9923374a7ebc05a405f96d4b/$wheel"
+          wheel=cffi-2.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+          fetch 217807 34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632 "$wheel" \
+            "$pypi/f7/a4/4399daaf8f7dfee9d7c3327fdb0426ee041cc63edc358b93911ceb2bfc7a/$wheel"
+          wheel=pycparser-3.12-py3-none-any.whl
+          fetch 62600 a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e "$wheel" \
+            "$pypi/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/$wheel"
+          # The lock names every hash except uv's. Stop if this file and the lock ever disagree.
+          while read -r sha256 path; do
+            case "$path" in */uv.tar.gz) continue ;; esac
+            grep -qF "\"$sha256\"" installer_guard/controller-lock.json
+          done < "$RUNNER_TEMP/inputs.sha256"
+          sudo install -o vortex-guard -g vortex-guard -m 0400 "$inputs"/*.tar.gz /srv/vortex-controller/acquisition/
+          sudo install -o vortex-guard -g vortex-guard -m 0400 "$inputs"/*.whl \
+            /srv/vortex-controller/acquisition/controller-wheels/
+      - name: Unpack uv and Python without a network
+        run: |
+          printf '%s\n' \
+            'e69b8b326ddf4cf3b25eb9819fc04eeba591b770936fa92fc12ca14b9eaa7fee  uv' \
+            '6145fea0259d56765987ab1c5a3bd82de22bacade83d34f356261376c4a5430e  python/bin/python3.11' \
+            | sudo tee /srv/vortex-controller/programs.sha256
+          # Leave out pip, so that only the pinned interpreter and its standard library remain.
+          # Compile that library once. Otherwise every test child would do it again, and one has only 0.4 s.
+          sudo systemd-run --unit=vortex-guard-controller-unpack $CONFINE $PREPARE \
+            --property=ReadWritePaths=/srv/vortex-controller/tools \
+            /usr/bin/env -i PATH=/usr/bin /usr/bin/bash -euc '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-controller/tools
+          options="--extract --gzip --no-same-owner --no-same-permissions"
+          tar $options --file ../acquisition/uv.tar.gz --strip-components=1 uv-x86_64-unknown-linux-gnu/uv
+          tar $options --file ../acquisition/python.tar.gz \
+            --exclude="python/lib/python3.11/site-packages" --exclude="python/bin/pip*" python
+          sha256sum --check --strict ../programs.sha256
+          "$PWD/python/bin/python3.11" -I -S -B -m compileall -q "$PWD/python/lib/python3.11"
+          '
+          # Later steps can read these files but not change them.
+          sudo chown -R root:root /srv/vortex-controller/tools
+          sudo chmod -R u=rwX,go=rX /srv/vortex-controller/tools
+          cd /srv/vortex-controller/tools
+          sha256sum --check --strict ../programs.sha256
+          echo "python files without compiled copies: $(find python -type f ! -name '*.pyc' | wc -l)"
+      - name: Check that uv handles malformed wheels and injected settings
+        run: |
+          sudo systemd-run --unit=vortex-guard-controller-negatives $CONFINE $PREPARE $CHECKS negatives
+      - name: Install the three wheels offline and check their files
+        id: install
+        run: |
+          sudo systemd-run --unit=vortex-guard-controller-install $CONFINE $PREPARE \
+            --property=ReadWritePaths=/srv/vortex-controller/controller $CHECKS install
+      # The next four steps all run once the install has worked, so one run shows every result.
+      # If any of them fails, the job still fails and the later results are only diagnostics.
+      - name: Record the installed controller
+        run: |
+          sudo systemd-run --unit=vortex-guard-controller-record $CONFINE $TEST $CHECKS record
+      - name: Measure the memory a stage child needs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          sudo systemd-run --unit=vortex-guard-controller-memory $CONFINE $TEST $CHECKS memory
+      - name: Run the 145 tests on the pinned Python
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          sudo systemd-run --unit=vortex-guard-controller-tests $CONFINE $TEST $CHECKS tests
+      - name: Repeat the three deadline tests ten times
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          sudo systemd-run --unit=vortex-guard-controller-deadlines $CONFINE $TEST $CHECKS deadlines
+      - name: Check that nothing was left running or changed
+        if: always()
+        run: |
+          units="$(systemctl list-units --all --plain --no-legend 'vortex-guard-*')"
+          processes="$(ps -eo user:32,pid,args | grep '^vortex-guard ' || true)"
+          if [ -n "$units$processes" ]; then
+            echo "FAIL: something is still running."
+            printf '%s\n' "$units" "$processes"
+            exit 1
+          fi
+          if [ -f "$RUNNER_TEMP/inputs.sha256" ]; then
+            sha256sum --check --strict "$RUNNER_TEMP/inputs.sha256"
+          fi
+          echo "This run used synthetic tests only. It approves no installation, certificate or production use."
