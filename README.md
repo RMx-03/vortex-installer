@@ -30,6 +30,7 @@ full 43-package set.
 | Path | Contents |
 |---|---|
 | `installer_guard/` | The guard code, controller lock and tests |
+| `record_tools/` | The tool that prepares and checks the certificate records, with its tests and setup guide |
 | `inventories/wheel-inventory.json` | The current 43-package inventory |
 | `inventories/wheel-inventory-20261127.json` | An older inventory that the code must reject |
 | `inventories/coverage-manifest.json` | The names of the 145 expected tests |
