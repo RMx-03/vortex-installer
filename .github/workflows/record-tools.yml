@@ -1,0 +1,116 @@
+name: Record tools
+"on":
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  records:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    env:
+      # This list is expanded without quotes on purpose. No value contains a space.
+      OFFLINE: >-
+        --collect --wait --pipe --quiet
+        --uid=vortex-guard --gid=vortex-guard
+        --property=PrivateNetwork=yes --property=ProtectSystem=strict
+        --property=ProtectHome=read-only --property=PrivateDevices=yes
+        --property=PrivateTmp=yes --property=NoNewPrivileges=yes
+        --property=MemoryMax=512M --property=MemorySwapMax=0 --property=TasksMax=32
+        --property=CPUQuota=100% --property=RuntimeMaxSec=120
+        /usr/bin/env -i PATH=/usr/bin HOME=/tmp TMPDIR=/tmp LANG=C LC_ALL=C
+    steps:
+      - name: Allow only main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "FAIL: this is not the main branch."
+            exit 1
+          fi
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - name: Create a separate user and folders
+        run: |
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin vortex-guard
+          if sudo -u vortex-guard sudo -n /usr/bin/true 2> /dev/null; then
+            echo "FAIL: the separate user can use sudo."
+            exit 1
+          fi
+          sudo install -d -m 0755 /srv/vortex-records
+          sudo cp -r installer_guard record_tools /srv/vortex-records/
+          sudo chmod -R u=rwX,go=rX /srv/vortex-records
+          sudo install -d -o vortex-guard -g vortex-guard -m 0755 /srv/vortex-records/setup
+      - name: Download and check the four files from the setup guide
+        run: |
+          # The same addresses and hashes as record_tools/README.md.
+          inputs="$RUNNER_TEMP/inputs"
+          mkdir "$inputs"
+          fetch() {
+            local bytes=$1 sha256=$2 name=$3 url=$4
+            curl --proto '=https' --proto-redir '=https' --tlsv1.2 --fail --silent --show-error \
+              --location --max-redirs 3 --max-filesize "$bytes" --max-time 120 \
+              --output "$inputs/$name" "$url"
+            if [ "$(stat -c %s "$inputs/$name")" != "$bytes" ]; then
+              echo "FAIL: $name does not have $bytes bytes."
+              exit 1
+            fi
+            echo "$sha256  $inputs/$name" | sha256sum --check --strict
+            # Stop if this file, the lock and the setup guide ever disagree.
+            grep -qF "\"$sha256\"" installer_guard/controller-lock.json
+            grep -qF "$sha256  $name" record_tools/README.md
+            grep -qF "$url" record_tools/README.md
+          }
+          pypi=https://files.pythonhosted.org/packages
+          fetch 30574046 17c4978a36c496dc53c08899ef8dad1ad2734f6325f08d6033a1e66419e0af26 python.tar.gz \
+            https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.11.18%2B20261026-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+          fetch 4884956 aed7bd2c5880af4e8dca50e56433c2f796a024fd6320f6eec904e228fccecae9 cryptography.whl \
+            "$pypi/58/f5/f32332f6ed7c4938c234a69c8a67bb6392fc9923374a7ebc05a405f96d4b/cryptography-51.0.1-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+          fetch 217807 34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632 cffi.whl \
+            "$pypi/f7/a4/4399daaf8f7dfee9d7c3327fdb0426ee041cc63edc358b93911ceb2bfc7a/cffi-2.1.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl"
+          fetch 62600 a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e pycparser.whl \
+            "$pypi/b6/ae/315bbeee126a769cbde43cf4908acb4b40408d8bf8bbf334dd7368d8dadf/pycparser-3.12-py3-none-any.whl"
+          sudo install -o vortex-guard -g vortex-guard -m 0400 "$inputs"/* /srv/vortex-records/setup/
+      - name: Set up Python as a key holder does, without a network
+        run: |
+          sudo systemd-run --unit=vortex-guard-records-setup \
+            --property=ReadWritePaths=/srv/vortex-records/setup $OFFLINE /usr/bin/bash -euc '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records/setup
+          tar --extract --gzip --no-same-owner --file python.tar.gz
+          echo "6145fea0259d56765987ab1c5a3bd82de22bacade83d34f356261376c4a5430e  python/bin/python3.11" \
+            | sha256sum --check --strict
+          for name in cryptography cffi pycparser; do
+            python/bin/python3.11 -I -B -m zipfile -e "$name.whl" python/lib/python3.11/site-packages
+          done
+          '
+          # The tests can read these files but not change them.
+          sudo chown -R root:root /srv/vortex-records/setup
+          sudo chmod -R u=rwX,go=rX /srv/vortex-records/setup
+      - name: Run the 23 tests without a network
+        run: |
+          status=0
+          sudo systemd-run --unit=vortex-guard-records-tests $OFFLINE /usr/bin/bash -euc '
+          test "$(wc -l < /proc/net/route)" -eq 1
+          cd /srv/vortex-records
+          setup/python/bin/python3.11 -I -B record_tools/ca_records.py --help
+          setup/python/bin/python3.11 -I -B record_tools/test_ca_records.py
+          ' 2>&1 | tee "$RUNNER_TEMP/tests.log" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "FAIL: the test command exited with status $status."
+            exit 1
+          fi
+          if ! grep -qE '^Ran 23 tests in ' "$RUNNER_TEMP/tests.log" || ! grep -qxE 'OK' "$RUNNER_TEMP/tests.log"; then
+            echo "FAIL: expected exactly 23 passing tests with no skips."
+            exit 1
+          fi
+          echo "PASS: 23 tests with made-up data only. This approves no certificate, record or real use."
